@@ -1,0 +1,19 @@
+[package]
+name = "sc"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+# The only dependency: raw POSIX bindings (termios, poll, sigaction, the
+# passwd/group databases). Everything above it is written by hand, so the
+# zero-third-party-library posture is preserved.
+libc = "0.2"
+
+[[bin]]
+name = "sc"
+path = "src/main.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+strip = true

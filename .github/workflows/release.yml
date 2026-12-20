@@ -1,0 +1,214 @@
+name: release
+
+on:
+  push:
+    branches:
+      - main
+
+# Two pushes landing close together must not race for the same next version.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  # zig is the cross-linker for every target: it bundles both the musl libc and
+  # the macOS libSystem stubs, so one Linux runner links all four binaries with
+  # no cross C toolchain and no Apple SDK. The SDK would only be needed to link
+  # darwin *frameworks*, and `sc` links nothing but libc. zig also ad-hoc signs
+  # the Mach-O output, which is what makes it runnable on Apple Silicon — so
+  # nothing may rewrite the binary after the link (see the strip note below).
+  # Both versions are pinned: cargo-zigbuild has to understand the zig it drives.
+  CARGO_ZIGBUILD_VERSION: 0.23.0
+  ZIG_VERSION: 0.16.0
+
+
+jobs:
+  semantic-release:
+    runs-on: ubuntu-latest
+    permissions:
+      # push the tag and create the GitHub release
+      contents: write
+      # @semantic-release/github comments on the issues/PRs a release resolves
+      issues: write
+      pull-requests: write
+    outputs:
+      # empty when the commits since the last tag call for no release
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # semantic-release reads every tag and commit since the last release
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+
+      - id: release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: >-
+          npx --yes
+          -p semantic-release@26
+          -p @semantic-release/exec@8
+          -p @semantic-release/github@13
+          semantic-release --debug
+
+
+  build:
+    needs: semantic-release
+    # a `no-release` push tags nothing, so there is nothing to build for
+    if: needs.semantic-release.outputs.version != ''
+    runs-on: ubuntu-latest
+    # `container` cannot read `env`, so the image is pinned right here
+    container: rust:1.97-trixie
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          # triple drives the build; os/arch only name the published artifact.
+          - { triple: aarch64-unknown-linux-musl, os: linux, arch: arm64 }
+          - { triple: x86_64-unknown-linux-musl, os: linux, arch: amd64 }
+          - { triple: aarch64-apple-darwin, os: macos, arch: arm64 }
+          - { triple: x86_64-apple-darwin, os: macos, arch: amd64 }
+    env:
+      VERSION: ${{ needs.semantic-release.outputs.version }}
+      TRIPLE: ${{ matrix.triple }}
+      ASSET: sc-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install cargo-zigbuild and zig
+        run: |
+          # pip carries both zig and the cargo wrapper
+          apt-get update && apt-get install -y python3-pip
+          # Debian marks its system python "externally managed", hence the override flag
+          pip install --break-system-packages "cargo-zigbuild==${CARGO_ZIGBUILD_VERSION}" "ziglang==${ZIG_VERSION}"
+
+      - name: Stamp the released version
+        run: |
+          sed -i "s/pub const CURRENT: &str = \".*\"/pub const CURRENT: \&str = \"${VERSION}\"/" src/version.rs
+          sed -i "0,/^version = \".*\"/s//version = \"${VERSION}\"/" Cargo.toml
+
+      - name: Build
+        run: |
+          # add the target's prebuilt standard library
+          rustup target add "${TRIPLE}"
+          # Cargo.toml sets `strip = true`, but for Apple targets rustc implements that by
+          # shelling out to the external `strip` *after* the link — here GNU binutils' strip,
+          # not Apple's. Rewriting the Mach-O invalidates the ad-hoc signature zig just wrote,
+          # and arm64 macOS SIGKILLs a binary whose signature does not verify, so the artifact
+          # builds fine and then dies with "Killed: 9" on the user's machine. Keep the symbol
+          # table on darwin; strip-then-re-sign would need an extra signing tool.
+          case "${TRIPLE}" in *-apple-darwin) export CARGO_PROFILE_RELEASE_STRIP=false ;; esac
+          # cross-compile via zig. Never put `-C linker=…` in RUSTFLAGS here: that flag
+          # makes cargo-zigbuild silently opt out of zig and the Apple targets stop linking.
+          cargo zigbuild --release --target "${TRIPLE}"
+
+      - name: Pack
+        # Publish a tarball, not the bare binary. A browser stamps every download with
+        # com.apple.quarantine, and Gatekeeper then refuses a binary that carries only an
+        # ad-hoc signature: "Apple could not verify “sc-macos-arm64” is free of malware".
+        # The flag lands on the *tarball*, and tar does not copy it onto the files it
+        # unpacks, so the extracted binary runs untouched. It also preserves the
+        # executable bit, which a plain HTTP download of a bare binary loses on every
+        # platform. This has to stay .tar.gz — Archive Utility *does* propagate
+        # quarantine out of a .zip, which would put the dialog right back.
+        # -C so the archive holds a bare `sc`, ready to drop straight onto PATH
+        run: tar czf "${ASSET}" -C "target/${TRIPLE}/release" sc
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ env.ASSET }}
+          path: ${{ env.ASSET }}
+          # already gzipped; a second compression pass only costs time
+          compression-level: 0
+          if-no-files-found: error
+
+
+  publish:
+    needs:
+      - semantic-release
+      - build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: sc-*.tar.gz
+          path: dist
+          merge-multiple: true
+
+      # Attach all four tarballs to the release semantic-release created for the tag.
+      # Done in one job after the whole matrix, so a release never ends up with only
+      # some of its platforms. --clobber makes a re-run of the workflow idempotent.
+      - name: Attach tarballs to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ needs.semantic-release.outputs.version }}
+        run: gh release upload "${VERSION}" dist/sc-*.tar.gz --clobber --repo "${GITHUB_REPOSITORY}"
+
+
+  homebrew:
+    needs:
+      - semantic-release
+      - publish
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.semantic-release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/homebrew
+
+      # Hash the tarballs exactly as users will download them: from the release
+      # itself, not from the build artifacts.
+      - name: Download release tarballs
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "${VERSION}" --pattern 'sc-*.tar.gz' --dir dist --repo "${GITHUB_REPOSITORY}"
+
+      # GITHUB_TOKEN cannot write to another repository. HOMEBREW_TAP_TOKEN is a
+      # fine-grained PAT limited to mishaga/homebrew-tap with Contents: read & write.
+      - uses: actions/checkout@v7
+        with:
+          repository: mishaga/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+          path: tap
+
+      - name: Render the formula
+        run: |
+          sha() { sha256sum "dist/sc-$1.tar.gz" | cut -d ' ' -f 1; }
+          mkdir -p tap/Formula
+          {
+            echo "# Generated by the release workflow of mishaga/sc for every release. Do not edit by hand."
+            echo
+            # the template's own header comment is about the template, so start at the class
+            sed -n '/^class Sc /,$p' .github/homebrew/sc.rb | sed \
+              -e "s/@VERSION@/${VERSION}/" \
+              -e "s/@SHA256_MACOS_ARM64@/$(sha macos-arm64)/" \
+              -e "s/@SHA256_MACOS_AMD64@/$(sha macos-amd64)/" \
+              -e "s/@SHA256_LINUX_ARM64@/$(sha linux-arm64)/" \
+              -e "s/@SHA256_LINUX_AMD64@/$(sha linux-amd64)/"
+          } > tap/Formula/sc.rb
+          # a placeholder left unfilled would publish a formula that cannot install
+          if grep -n '@[A-Z0-9_]*@' tap/Formula/sc.rb; then echo "unfilled placeholder"; exit 1; fi
+
+      - name: Push the formula to the tap
+        working-directory: tap
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/sc.rb
+          # a re-run of the same release has nothing new to commit
+          git diff --cached --quiet && exit 0
+          git commit -m "sc ${VERSION}"
+          git push
