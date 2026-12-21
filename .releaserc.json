@@ -8,7 +8,6 @@
         "releaseRules": [
           {"breaking": true, "release": "major"},
           {"revert": true, "release": "patch"},
-          {"scope": "no-release", "release": false},
           {"type": "release", "release": "major"},
           {"type": "feat", "release": "minor"},
           {"type": "fix", "release": "patch"},
@@ -18,7 +17,8 @@
           {"type": "perf", "release": "patch"},
           {"type": "test", "release": "patch"},
           {"type": "chore", "release": "patch"},
-          {"release": "patch"}
+          {"release": "patch"},
+          {"scope": "no-release", "release": false}
         ]
       }
     ],

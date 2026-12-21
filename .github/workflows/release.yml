@@ -79,6 +79,8 @@ jobs:
       VERSION: ${{ needs.semantic-release.outputs.version }}
       TRIPLE: ${{ matrix.triple }}
       ASSET: sc-${{ matrix.os }}-${{ matrix.arch }}.tar.gz
+      # Debian's architecture names happen to be the matrix's `arch` values
+      DEB: swift-commander_${{ needs.semantic-release.outputs.version }}_${{ matrix.arch }}.deb
     steps:
       - uses: actions/checkout@v7
         with:
@@ -131,6 +133,22 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      # The same static binary as the Linux tarball, packaged for apt. The `apt` job
+      # below publishes it in the APT repository; see .github/debian/control for why
+      # the package is called swift-commander rather than sc.
+      - name: Pack the Debian package
+        if: matrix.os == 'linux'
+        run: .github/debian/build-deb.sh "${VERSION}" "${{ matrix.arch }}" "target/${TRIPLE}/release/sc" "${DEB}"
+
+      - uses: actions/upload-artifact@v7
+        if: matrix.os == 'linux'
+        with:
+          name: ${{ env.DEB }}
+          path: ${{ env.DEB }}
+          # a .deb is already compressed
+          compression-level: 0
+          if-no-files-found: error
+
 
   publish:
     needs:
@@ -140,20 +158,21 @@ jobs:
     permissions:
       contents: write
     steps:
+      # every artifact of the run: the four tarballs and the two .deb packages
       - uses: actions/download-artifact@v8
         with:
-          pattern: sc-*.tar.gz
           path: dist
           merge-multiple: true
 
-      # Attach all four tarballs to the release semantic-release created for the tag.
-      # Done in one job after the whole matrix, so a release never ends up with only
-      # some of its platforms. --clobber makes a re-run of the workflow idempotent.
-      - name: Attach tarballs to the release
+      # Attach all four tarballs and both .debs to the release semantic-release
+      # created for the tag. Done in one job after the whole matrix, so a release never
+      # ends up with only some of its platforms. --clobber makes a re-run of the
+      # workflow idempotent.
+      - name: Attach tarballs and packages to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.semantic-release.outputs.version }}
-        run: gh release upload "${VERSION}" dist/sc-*.tar.gz --clobber --repo "${GITHUB_REPOSITORY}"
+        run: gh release upload "${VERSION}" dist/sc-*.tar.gz dist/swift-commander_*.deb --clobber --repo "${GITHUB_REPOSITORY}"
 
 
   homebrew:
@@ -212,3 +231,55 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "sc ${VERSION}"
           git push
+
+
+  apt:
+    needs:
+      - semantic-release
+      - publish
+    runs-on: ubuntu-latest
+    # deploy-pages authenticates to Pages with an OIDC token
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      VERSION: ${{ needs.semantic-release.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/debian
+
+      - name: Install apt-ftparchive
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends apt-utils
+
+      # Index the packages exactly as published: from the release, like the formula.
+      - name: Download release packages
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release download "${VERSION}" --pattern 'swift-commander_*.deb' --dir site/pool/main/s/swift-commander --repo "${GITHUB_REPOSITORY}"
+
+      # APT_SIGNING_KEY is the armored secret half of the repository key, made without
+      # a passphrase. Its public half is published as swift-commander.gpg, and users
+      # trust it once when adding the repository: replacing the key breaks every
+      # installed copy until its user downloads the new one.
+      - name: Import the signing key
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        run: |
+          if [ -z "${APT_SIGNING_KEY}" ]; then echo "the APT_SIGNING_KEY secret is not set"; exit 1; fi
+          printf '%s\n' "${APT_SIGNING_KEY}" | gpg --batch --import
+
+      - name: Build the APT repository
+        run: .github/debian/build-repo.sh site
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+
+      # Pages must be set to deploy from GitHub Actions (Settings → Pages → Source).
+      - id: deploy
+        uses: actions/deploy-pages@v5
