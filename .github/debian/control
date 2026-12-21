@@ -1,0 +1,28 @@
+# Template for DEBIAN/control of the swift-commander .deb.
+#
+# build-deb.sh fills in the @…@ placeholders and drops these comment lines
+# (everything above `Package:`), since a binary control file has no comments.
+#
+# The package is called swift-commander, not sc: Debian and Ubuntu already ship
+# a package named `sc` (a text-mode spreadsheet, version 7.x) that also installs
+# /usr/bin/sc. A package of ours named `sc` would lose to its higher version, and
+# the two cannot share /usr/bin/sc, hence `Conflicts: sc`.
+#
+# The binary is the static musl build, so the package depends on nothing.
+# Archive browsing shells out to unzip and to a libarchive-backed tar (bsdtar,
+# from libarchive-tools) for .rar / .7z; both are optional, hence Suggests.
+Package: swift-commander
+Version: @VERSION@
+Architecture: @ARCH@
+Maintainer: mishaga <mishaga@users.noreply.github.com>
+Installed-Size: @INSTALLED_SIZE@
+Section: utils
+Priority: optional
+Conflicts: sc
+Suggests: unzip, libarchive-tools
+Homepage: https://github.com/mishaga/sc
+Description: two-panel terminal file manager
+ Swift Commander (sc) is a two-panel terminal file manager in the spirit of
+ Norton Commander and Midnight Commander. It browses the filesystem and the
+ inside of zip, tar, rar and 7z archives, copies and moves with a progress
+ bar, marks several entries at once, and views files of any size.

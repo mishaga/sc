@@ -172,7 +172,7 @@ keep them when touching this function.
 
 [.github/workflows/release.yml](.github/workflows/release.yml) runs on every push to
 `main`; there is no separate PR/check workflow, so `cargo fmt` / `cargo clippy` are not
-enforced by CI. Four jobs:
+enforced by CI. Five jobs:
 
 1. **`semantic-release`** ([.releaserc.json](.releaserc.json)) picks the next version
    from Conventional Commits — breaking change or type `release` → major, `feat` →
@@ -183,9 +183,12 @@ enforced by CI. Four jobs:
    `{aarch64,x86_64}-apple-darwin`) cross-compiled on one Linux runner in
    `rust:1.97-trixie` with `cargo-zigbuild`. Before building it stamps the release
    version into `src/version.rs` and `Cargo.toml`, so the committed values are
-   placeholders and need no manual bump.
-3. **`publish`** attaches all four `sc-<os>-<arch>.tar.gz` to the GitHub release in one
-   go, so a release never carries only some platforms.
+   placeholders and need no manual bump. The two Linux targets are also packed into
+   `swift-commander_<version>_<arch>.deb` by
+   [.github/debian/build-deb.sh](.github/debian/build-deb.sh) from the
+   [control template](.github/debian/control).
+3. **`publish`** attaches all four `sc-<os>-<arch>.tar.gz` and both `.deb` to the GitHub
+   release in one go, so a release never carries only some platforms.
 4. **`homebrew`** renders [.github/homebrew/sc.rb](.github/homebrew/sc.rb) (version +
    the sha256 of each tarball, hashed from the release itself) and pushes it to
    `Formula/sc.rb` in the `mishaga/homebrew-tap` repository, so users install with
@@ -193,6 +196,15 @@ enforced by CI. Four jobs:
    `HOMEBREW_TAP_TOKEN` secret (a fine-grained PAT, Contents read & write on the tap
    only). Change the formula in the template here, never in the tap — every release
    overwrites it. Renaming or adding a release asset means updating the template too.
+5. **`apt`** downloads the release's `.deb` files, turns them into a signed APT repository
+   with [.github/debian/build-repo.sh](.github/debian/build-repo.sh) (`apt-ftparchive`,
+   one suite `stable`, component `main`) and deploys it to GitHub Pages at
+   `https://mishaga.github.io/sc`. The site is rebuilt from scratch every release and
+   holds only the newest packages. Signing needs the `APT_SIGNING_KEY` secret (an
+   armored secret key with no passphrase); its public half is published as
+   `swift-commander.gpg`. Users trust that key once when adding the repository, so
+   rotating it breaks every existing install until its user re-downloads the key.
+   Pages must be set to deploy from GitHub Actions.
 
 Traps the workflow comments explain, easy to break when editing it:
 
@@ -203,6 +215,9 @@ Traps the workflow comments explain, easy to break when editing it:
   the Apple targets stop linking.
 - **Assets stay `.tar.gz`**: tar does not carry `com.apple.quarantine` onto the extracted
   binary (Archive Utility does for `.zip`), and it keeps the executable bit.
+- **The apt package is `swift-commander`, not `sc`**: Debian/Ubuntu already ship an
+  unrelated `sc` (a spreadsheet, version 7.x, also `/usr/bin/sc`) that would outrank a
+  package of ours with the same name, hence `Conflicts: sc`.
 - `CARGO_ZIGBUILD_VERSION` and `ZIG_VERSION` are pinned together — cargo-zigbuild has to
   understand the zig it drives.
 

@@ -127,6 +127,30 @@ brew install mishaga/tap/sc
 `brew upgrade sc` picks up new releases. The formula installs the same prebuilt
 binaries as the releases page, so no Rust toolchain is needed.
 
+### Debian / Ubuntu (apt)
+
+Add the repository once:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://mishaga.github.io/sc/swift-commander.gpg | sudo tee /etc/apt/keyrings/swift-commander.gpg > /dev/null
+echo "deb [signed-by=/etc/apt/keyrings/swift-commander.gpg] https://mishaga.github.io/sc stable main" | sudo tee /etc/apt/sources.list.d/swift-commander.list
+sudo apt update
+```
+
+then install it, and get new releases with `apt upgrade` from then on:
+
+```sh
+sudo apt install swift-commander
+```
+
+The package is called `swift-commander`, while the command it installs is still
+`sc`: Debian and Ubuntu already have an unrelated package named `sc` (a text-mode
+spreadsheet), which also installs `/usr/bin/sc`. The two cannot be installed
+together, so installing `swift-commander` removes that one. The binary is
+static, so the same package works on every Debian and Ubuntu release, on amd64
+and arm64. The `.deb` files are also attached to each release.
+
 ### Manual download
 
 Each release publishes a `.tar.gz` per platform — `sc-macos-arm64`,
