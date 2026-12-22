@@ -3,6 +3,67 @@
 A small two-panel terminal file manager (à la Norton Commander), written in Rust.
 Runs on **macOS** and **Linux**.
 
+![sc with two panels](docs/screenshot.png)
+
+## Install
+
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install mishaga/tap/sc
+```
+
+`brew upgrade sc` picks up new releases. The formula installs the same prebuilt
+binaries as the releases page, so no Rust toolchain is needed.
+
+### Debian / Ubuntu (apt)
+
+Add the repository once:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://mishaga.github.io/sc/swift-commander.gpg | sudo tee /etc/apt/keyrings/swift-commander.gpg > /dev/null
+echo "deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/swift-commander.gpg] https://mishaga.github.io/sc stable main" | sudo tee /etc/apt/sources.list.d/swift-commander.list
+sudo apt update
+```
+
+then install it, and get new releases with `apt upgrade` from then on:
+
+```sh
+sudo apt install swift-commander
+```
+
+The package is called `swift-commander`, while the command it installs is still
+`sc`: Debian and Ubuntu already have an unrelated package named `sc` (a text-mode
+spreadsheet), which also installs `/usr/bin/sc`. The two cannot be installed
+together, so installing `swift-commander` removes that one. The binary is
+static, so the same package works on every Debian and Ubuntu release, on amd64
+and arm64. The `.deb` files are also attached to each release.
+
+### Manual download
+
+Each release publishes a `.tar.gz` per platform — `sc-macos-arm64`,
+`sc-macos-amd64`, `sc-linux-arm64`, `sc-linux-amd64`. Download the one for your
+machine from the releases page and unpack it with `tar`:
+
+```sh
+tar xzf sc-macos-arm64.tar.gz
+./sc
+```
+
+Extracting with `tar` matters on macOS: the browser marks the downloaded file
+with `com.apple.quarantine`, and `tar` does not carry that flag onto the binary
+it unpacks. Unpacking the archive by double-clicking it in Finder, or fetching a
+bare binary instead, leaves the flag in place and Gatekeeper refuses to run it
+("Apple could not verify …"). If you hit that dialog anyway, clear the flag by
+hand:
+
+```sh
+xattr -d com.apple.quarantine ./sc
+```
+
+The binaries are ad-hoc signed, not notarized with an Apple Developer ID.
+
 ## Features
 
 - Two side-by-side panels listing files with columns you can show or hide:
@@ -115,65 +176,6 @@ instead.
 | `F7`            | Search — jump to next / previous match              |
 | `F1`            | Show the file-viewer help                           |
 | `F10` / `Esc`   | Close the viewer and return to the panels           |
-
-## Install
-
-With [Homebrew](https://brew.sh), on macOS or Linux:
-
-```sh
-brew install mishaga/tap/sc
-```
-
-`brew upgrade sc` picks up new releases. The formula installs the same prebuilt
-binaries as the releases page, so no Rust toolchain is needed.
-
-### Debian / Ubuntu (apt)
-
-Add the repository once:
-
-```sh
-sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://mishaga.github.io/sc/swift-commander.gpg | sudo tee /etc/apt/keyrings/swift-commander.gpg > /dev/null
-echo "deb [signed-by=/etc/apt/keyrings/swift-commander.gpg] https://mishaga.github.io/sc stable main" | sudo tee /etc/apt/sources.list.d/swift-commander.list
-sudo apt update
-```
-
-then install it, and get new releases with `apt upgrade` from then on:
-
-```sh
-sudo apt install swift-commander
-```
-
-The package is called `swift-commander`, while the command it installs is still
-`sc`: Debian and Ubuntu already have an unrelated package named `sc` (a text-mode
-spreadsheet), which also installs `/usr/bin/sc`. The two cannot be installed
-together, so installing `swift-commander` removes that one. The binary is
-static, so the same package works on every Debian and Ubuntu release, on amd64
-and arm64. The `.deb` files are also attached to each release.
-
-### Manual download
-
-Each release publishes a `.tar.gz` per platform — `sc-macos-arm64`,
-`sc-macos-amd64`, `sc-linux-arm64`, `sc-linux-amd64`. Download the one for your
-machine from the releases page and unpack it with `tar`:
-
-```sh
-tar xzf sc-macos-arm64.tar.gz
-./sc
-```
-
-Extracting with `tar` matters on macOS: the browser marks the downloaded file
-with `com.apple.quarantine`, and `tar` does not carry that flag onto the binary
-it unpacks. Unpacking the archive by double-clicking it in Finder, or fetching a
-bare binary instead, leaves the flag in place and Gatekeeper refuses to run it
-("Apple could not verify …"). If you hit that dialog anyway, clear the flag by
-hand:
-
-```sh
-xattr -d com.apple.quarantine ./sc
-```
-
-The binaries are ad-hoc signed, not notarized with an Apple Developer ID.
 
 ## Build & run
 
