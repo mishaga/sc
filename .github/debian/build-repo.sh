@@ -8,7 +8,7 @@
 # Called by the `apt` job of .github/workflows/release.yml, whose output is
 # served by GitHub Pages; users point apt at it with
 #
-#   deb [signed-by=/etc/apt/keyrings/swift-commander.gpg] https://mishaga.github.io/sc stable main
+#   deb [arch=amd64,arm64 signed-by=/etc/apt/keyrings/swift-commander.gpg] https://mishaga.github.io/sc stable main
 #
 # The binaries are static, so one suite (`stable`) serves every Debian and
 # Ubuntu release. The site is rebuilt from nothing on every release and carries
